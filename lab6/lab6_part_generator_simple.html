@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Лабораторная работа №6 — генератор невыпуклой 3D-детали (один файл)</title>
+<style>
+  /* ===== простое оформление, всё в одном файле ===== */
+  :root { --bg:#10131a; --card:#1c2230; --line:#2a3346; --text:#d7deeb; --dim:#8b96ab; --accent:#4d9fff; --ok:#46d17c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px "Segoe UI", Arial, sans-serif; }
+  header { padding:10px 16px; background:#171c26; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:17px; }
+  header p { margin:2px 0 0; color:var(--dim); font-size:12px; }
+  main { display:flex; gap:12px; padding:12px; align-items:flex-start; }
+  #panel { width:390px; flex:0 0 390px; display:flex; flex-direction:column; gap:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .card h2 { margin:0 0 8px; font-size:13px; color:var(--accent); text-transform:uppercase; letter-spacing:.4px; }
+  label { display:flex; align-items:center; gap:6px; margin:4px 0; color:var(--dim); }
+  label b { color:var(--text); font-weight:500; min-width:126px; }
+  input[type=number] { background:#0d1119; border:1px solid var(--line); color:var(--text); border-radius:5px;
+    padding:4px 6px; width:90px; font-family:Consolas,monospace; }
+  input[type=range] { flex:1; }
+  button { background:var(--accent); color:#06121f; border:0; border-radius:5px; padding:6px 12px; font-weight:600; cursor:pointer; }
+  button.secondary { background:#33405a; color:var(--text); }
+  table.info { width:100%; border-collapse:collapse; font-size:12px; }
+  table.info td { padding:2px 4px; border-bottom:1px solid #232b3b; }
+  table.info td:first-child { color:var(--dim); }
+  table.info td:last-child { text-align:right; font-family:Consolas,monospace; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+  .ok { color:var(--ok); font-weight:700; }
+  #matTable { border-collapse:collapse; margin:6px auto 0; font:11px Consolas,monospace; }
+  #matTable td { border:1px solid var(--line); padding:3px 7px; text-align:right; background:#121826; min-width:56px; }
+  #viewports { flex:1; display:grid; grid-template-columns:560px 320px; grid-template-rows:320px 320px; gap:8px; }
+  .vp { background:#171c26; border:1px solid var(--line); border-radius:8px; padding:6px; }
+  .vp canvas { display:block; border-radius:4px; }
+  .vpTitle { margin-top:4px; text-align:center; color:var(--dim); font-size:11px; }
+  #vpPersp { grid-row:span 2; }
+  .axisrow { display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; }
+  .axisrow label { flex-direction:column; align-items:stretch; gap:2px; min-width:0; }
+  .axisrow input { width:100%; }
+  details summary { cursor:pointer; color:var(--accent); font-weight:600; }
+  .report { color:#c3ccdc; line-height:1.5; font-size:12px; }
+  .report h3 { color:var(--accent); font-size:13px; margin:10px 0 4px; }
+  .report code { background:#0d1119; padding:1px 4px; border-radius:3px; color:#9ecbff; font-family:Consolas,monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Лабораторная работа №6 — генератор невыпуклой 3D-детали</h1>
+  <p>Один файл (HTML+JS вместе): можно скопировать в любую папку и открыть двойным щелчком.
+     Матрицы 4×4, проекции и отсечение граней написаны вручную, без библиотек.</p>
+</header>
+<main>
+  <aside id="panel">
+    <section class="card">
+      <h2>1. Генерация детали</h2>
+      <label>Seed (целое число) <input id="seedInput" type="number" value="12345" step="1"></label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button id="btnGenerate">Сгенерировать</button>
+        <label style="flex:1;margin:0">Детализация <span id="subdivVal">1</span>
+          <input id="subdivInput" type="range" min="1" max="6" step="1" value="1"></label>
+      </div>
+      <table class="info" id="paramsTable" style="margin-top:8px"></table>
+    </section>
+
+    <section class="card">
+      <h2>2. Топология сетки и чексумма</h2>
+      <table class="info" id="topoTable"></table>
+    </section>
+
+    <section class="card">
+      <h2>3. Преобразования</h2>
+      <div class="axisrow">
+        <label>P1.x <input id="p1x" type="number" value="-150" step="1"></label>
+        <label>P1.y <input id="p1y" type="number" value="-150" step="1"></label>
+        <label>P1.z <input id="p1z" type="number" value="-20" step="1"></label>
+      </div>
+      <div class="axisrow" style="margin-top:4px">
+        <label>P2.x <input id="p2x" type="number" value="150" step="1"></label>
+        <label>P2.y <input id="p2y" type="number" value="150" step="1"></label>
+        <label>P2.z <input id="p2z" type="number" value="100" step="1"></label>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <label style="flex:1">Угол θ° <input id="axisAngle" type="number" value="45" step="1"></label>
+        <button id="btnAxisRot">Повернуть вокруг P1P2</button>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <label><b>Поворот X°</b><input id="rx" type="range" min="-180" max="180" value="0"><span id="rxV">0</span></label>
+        <label><b>Поворот Y°</b><input id="ry" type="range" min="-180" max="180" value="0"><span id="ryV">0</span></label>
+        <label><b>Поворот Z°</b><input id="rz" type="range" min="-180" max="180" value="0"><span id="rzV">0</span></label>
+        <label><b>Масштаб Sx</b><input id="sx" type="range" min="-150" max="150" value="100"><span id="sxV">1</span></label>
+        <label><b>Масштаб Sy</b><input id="sy" type="range" min="-150" max="150" value="100"><span id="syV">1</span></label>
+        <label><b>Масштаб Sz</b><input id="sz" type="range" min="-150" max="150" value="100"><span id="szV">1</span></label>
+        <label><b>Перенос X</b><input id="tx" type="range" min="-150" max="150" value="0"><span id="txV">0</span></label>
+        <label><b>Перенос Y</b><input id="ty" type="range" min="-150" max="150" value="0"><span id="tyV">0</span></label>
+        <label><b>Перенос Z</b><input id="tz" type="range" min="-150" max="150" value="0"><span id="tzV">0</span></label>
+      </div>
+      <div style="margin-top:8px"><button id="btnReset" class="secondary">Сброс преобразований (M = E)</button></div>
+      <div style="margin-top:8px;color:var(--dim);font-size:11px">Результирующая матрица M = T·Rz·Ry·Rx·S·M<sub>ось</sub>:</div>
+      <table id="matTable"></table>
+    </section>
+
+    <section class="card">
+      <h2>4. Освещение и отображение</h2>
+      <label><b>Свет X</b><input id="lx" type="range" min="-400" max="400" value="260"><span id="lxV">260</span></label>
+      <label><b>Свет Y</b><input id="ly" type="range" min="-400" max="400" value="320"><span id="lyV">320</span></label>
+      <label><b>Свет Z</b><input id="lz" type="range" min="-400" max="400" value="300"><span id="lzV">300</span></label>
+      <label><b>Фоновая (ambient)</b><input id="amb" type="range" min="0" max="100" value="28"><span id="ambV">0.28</span></label>
+      <div class="grid2">
+        <label><input id="chkWire" type="checkbox"> Каркасный режим</label>
+        <label><input id="chkCull" type="checkbox" checked> Отсечение нелицевых граней</label>
+        <label><input id="chkLight" type="checkbox" checked> Освещение Ламберта</label>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary>Отчёт (краткий)</summary>
+      <div class="report">
+        <h3>Алгоритм генерации</h3>
+        <p>По Seed инициализируется ГПСЧ Mulberry32 и извлекаются параметры: число зубьев N∈5..8,
+        углов отверстия M∈3..6, радиусы Rout=100, Rin∈[55,75], отверстие rhole&lt;0.6·Rin со сдвигом (Δx,Δy),
+        глубина H∈[40,80], закрутка α∈[15°,45°], конусность k∈[0.75,0.95]. Внешний контур — звезда из 2N
+        вершин (радиус чередуется Rout/Rin), отверстие — правильный M-угольник. Задняя грань: масштаб k + поворот α.</p>
+        <h3>Триангуляция и формула Эйлера–Пуанкаре</h3>
+        <p>Вершины хранятся один раз (индексная геометрия). Крышки (многоугольник с дыркой) режутся методом
+        «отрезания ушей» с мостом к отверстию. Деталь — тор (род g=1), поэтому V − E + F = 2 − 2g = 0.</p>
+        <h3>Матричный конвейер</h3>
+        <p><code>v' = P · V · M · v</code>, затем перспективное деление на w. Вращение вокруг произвольной оси:
+        <code>M = T(P1)·R(u,θ)·T(−P1)</code> (матрица Родрига). Умножение матриц некоммутативно:</p>
+        <p id="noncomm" style="color:var(--accent)"></p>
+        <h3>Невидимые поверхности и свет</h3>
+        <p>Отсечение нелицевых граней: N·V ≤ 0 (нормаль считается по трансформированным вершинам, поэтому
+        зеркальный масштаб Sx&lt;0 учитывается сам). Грани сортируются по глубине (алгоритм художника) и
+        заливаются с плоским затенением Ламберта max(0, N·L).</p>
+      </div>
+    </details>
+  </aside>
+
+  <section id="viewports">
+    <div class="vp" id="vpPersp"><canvas id="cvPersp" width="560" height="560"></canvas><div class="vpTitle">Перспектива — ЛКМ: облёт, колесо: масштаб</div></div>
+    <div class="vp"><canvas id="cvFront" width="320" height="320"></canvas><div class="vpTitle">Вид спереди — Oxy</div></div>
+    <div class="vp"><canvas id="cvTop" width="320" height="320"></canvas><div class="vpTitle">Вид сверху — Oxz</div></div>
+    <div class="vp"><canvas id="cvSide" width="320" height="320"></canvas><div class="vpTitle">Вид сбоку — Oyz</div></div>
+  </section>
+</main>
+
+<script>
+'use strict';
+/* =====================================================================
+   ЛАБОРАТОРНАЯ РАБОТА № 6 — упрощённый вариант (один файл, без библиотек)
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180;
+const EPS = 1e-9;
+
+/* ============ 1. ГПСЧ Mulberry32 (Random(Seed)) ============ */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ============ 2. Матрицы 4×4 (column-major, вручную) ============ */
+function matIdentity() { return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
+function matMul(A, B) {
+  const C = new Array(16);
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++)
+      C[c*4+r] = A[r]*B[c*4] + A[4+r]*B[c*4+1] + A[8+r]*B[c*4+2] + A[12+r]*B[c*4+3];
+  return C;
+}
+function matApply(M, x, y, z) {
+  return [
+    M[0]*x + M[4]*y + M[8]*z + M[12],
+    M[1]*x + M[5]*y + M[9]*z + M[13],
+    M[2]*x + M[6]*y + M[10]*z + M[14],
+    M[3]*x + M[7]*y + M[11]*z + M[15]
+  ];
+}
+function matTranslation(tx, ty, tz) { return [1,0,0,0, 0,1,0,0, 0,0,1,0, tx,ty,tz,1]; }
+function matScaling(sx, sy, sz)    { return [sx,0,0,0, 0,sy,0,0, 0,0,sz,0, 0,0,0,1]; }
+function matRotX(a) { const c=Math.cos(a), s=Math.sin(a); return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]; }
+function matRotY(a) { const c=Math.cos(a), s=Math.sin(a); return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]; }
+function matRotZ(a) { const c=Math.cos(a), s=Math.sin(a); return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]; }
+
+/* Родриг: вращение вокруг единичного вектора u на угол theta */
+function matRotAxis(u, th) {
+  const c = Math.cos(th), s = Math.sin(th), t = 1 - c;
+  const x = u[0], y = u[1], z = u[2];
+  return [
+    t*x*x+c, t*x*y+s*z, t*x*z-s*y, 0,
+    t*x*y-s*z, t*y*y+c, t*y*z+s*x, 0,
+    t*x*z+s*y, t*y*z-s*x, t*z*z+c, 0,
+    0,0,0,1
+  ];
+}
+/* Вращение вокруг оси P1P2: M = T(P1)·R(u,θ)·T(−P1) */
+function matRotAroundLine(P1, P2, th) {
+  let ux = P2[0]-P1[0], uy = P2[1]-P1[1], uz = P2[2]-P1[2];
+  const len = Math.sqrt(ux*ux + uy*uy + uz*uz);
+  if (len < EPS) return matIdentity();
+  ux /= len; uy /= len; uz /= len;
+  const R = matRotAxis([ux,uy,uz], th);
+  return matMul(matTranslation(P1[0],P1[1],P1[2]),
+                matMul(R, matTranslation(-P1[0],-P1[1],-P1[2])));
+}
+
+/* Векторные операции */
+function sub3(a,b){ return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+function cross3(a,b){ return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+function dot3(a,b){ return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+function norm3(v){ const l = Math.sqrt(dot3(v,v)); return l > EPS ? [v[0]/l, v[1]/l, v[2]/l] : [0,0,0]; }
+
+/* LookAt: f = norm(target−eye), r = norm(f×up), u = r×f */
+function matLookAt(eye, target, up) {
+  const f = norm3(sub3(target, eye));
+  const r = norm3(cross3(f, up));
+  const u = cross3(r, f);
+  return [ r[0], u[0], -f[0], 0,
+           r[1], u[1], -f[1], 0,
+           r[2], u[2], -f[2], 0,
+           -dot3(r,eye), -dot3(u,eye), dot3(f,eye), 1 ];
+}
+function matPerspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2);
+  const nf = 1 / (near - far);
+  return [ f/aspect,0,0,0,  0,f,0,0,  0,0,(far+near)*nf,-1,  0,0,2*far*near*nf,0 ];
+}
+
+/* ============ 3. Генерация геометрии по Seed ============ */
+function deriveParams(seed) {
+  const rng = mulberry32(seed);
+  const N = 5 + Math.floor(rng() * 4);                 // 5..8 зубьев
+  const M = 3 + Math.floor(rng() * 4);                 // 3..6 углов отверстия
+  const Rout = 100;
+  const Rin = 55 + rng() * 20;                         // [55,75]
+  const rhole = (0.25 + 0.25 * rng()) * Rin;           // < 0.6·Rin
+  const maxOff = Math.max(0, Rin - rhole - 2);         // чтобы отверстие не пересекало контур
+  const magOff = (0.2 + 0.5 * rng()) * maxOff;
+  const beta = rng() * 2 * Math.PI;
+  const dx = magOff * Math.cos(beta), dy = magOff * Math.sin(beta);
+  const H = 40 + rng() * 40;                           // [40,80]
+  const alpha = (15 + 30 * rng()) * D2R;               // [15°,45°]
+  const ktaper = 0.75 + 0.2 * rng();                   // [0.75,0.95]
+  const phi0 = rng() * 2 * Math.PI;
+  return { N, M, Rout, Rin, rhole, dx, dy, H, alpha, ktaper, phi0 };
+}
+
+/* Передние кольца (Z=0). Внешний контур: чередование Rout/Rin через π/N.
+   subdiv — детализация: сектор делится интерполяцией угла и радиуса. */
+function buildRings(p, subdiv) {
+  const outer = [], piN = Math.PI / p.N;
+  for (let k = 0; k < 2 * p.N; k++) {
+    const r0 = (k % 2 === 0) ? p.Rout : p.Rin;
+    const r1 = ((k + 1) % 2 === 0) ? p.Rout : p.Rin;
+    for (let s = 0; s < subdiv; s++) {
+      const t = s / subdiv, a = (k + t) * piN, r = r0 + (r1 - r0) * t;
+      outer.push([r * Math.cos(a), r * Math.sin(a), 0]);
+    }
+  }
+  const hole = [];
+  for (let j = 0; j < p.M; j++) {
+    const a = p.phi0 + 2 * Math.PI * j / p.M;
+    hole.push([p.dx + p.rhole * Math.cos(a), p.dy + p.rhole * Math.sin(a), 0]);
+  }
+  return { outer, hole };
+}
+/* Задняя грань (Z=H): масштаб ktaper + поворот alpha */
+function toBack(p, pt) {
+  const x = p.ktaper * pt[0], y = p.ktaper * pt[1];
+  return [Math.cos(p.alpha)*x - Math.sin(p.alpha)*y,
+          Math.sin(p.alpha)*x + Math.cos(p.alpha)*y, p.H];
+}
+
+/* ---------- предикаты плоской геометрии ---------- */
+function orient(a,b,c){ return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0]); }
+function onSeg(a,b,p){ return Math.abs(orient(a,b,p)) < 1e-7 &&
+  Math.min(a[0],b[0])-1e-7 <= p[0] && p[0] <= Math.max(a[0],b[0])+1e-7 &&
+  Math.min(a[1],b[1])-1e-7 <= p[1] && p[1] <= Math.max(a[1],b[1])+1e-7; }
+function samePt(p,q){ return Math.abs(p[0]-q[0]) < 1e-7 && Math.abs(p[1]-q[1]) < 1e-7; }
+/* Пересечение отрезков: 'none' | 'cross' | 'overlap' | {type:'touch',point} */
+function segSeg(a,b,c,d){
+  const o1=orient(a,b,c), o2=orient(a,b,d), o3=orient(c,d,a), o4=orient(c,d,b);
+  let tp = null;
+  if (o1===0 && onSeg(a,b,c)) tp = c;
+  if (o2===0 && onSeg(a,b,d)) tp = d;
+  if (o3===0 && onSeg(c,d,a)) tp = a;
+  if (o4===0 && onSeg(c,d,b)) tp = b;
+  if (tp) {
+    if (o1===0 && o2===0 && o3===0 && o4===0) {
+      const ax = Math.abs(b[0]-a[0]) >= Math.abs(b[1]-a[1]) ? 0 : 1;
+      const lo1=Math.min(a[ax],b[ax]), hi1=Math.max(a[ax],b[ax]);
+      const lo2=Math.min(c[ax],d[ax]), hi2=Math.max(c[ax],d[ax]);
+      if (Math.min(hi1,hi2) - Math.max(lo1,lo2) > 1e-7) return 'overlap';
+    }
+    return { type:'touch', point:tp };
+  }
+  if (Math.sign(o1)*Math.sign(o2) < 0 && Math.sign(o3)*Math.sign(o4) < 0) return 'cross';
+  return 'none';
+}
+function pointInTri(p,a,b,c){
+  const d1=orient(a,b,p), d2=orient(b,c,p), d3=orient(c,a,p);
+  const neg=(d1<-1e-9)||(d2<-1e-9)||(d3<-1e-9), pos=(d1>1e-9)||(d2>1e-9)||(d3>1e-9);
+  return !(neg && pos);
+}
+
+/* ---------- «отрезание ушей» (Ear Clipping), результат CCW ---------- */
+function earClip(pts, polyIn) {
+  const poly = polyIn.slice();
+  let area = 0;
+  for (let k = 0; k < poly.length; k++) {
+    const a = pts[poly[k]], b = pts[poly[(k+1) % poly.length]];
+    area += a[0]*b[1] - b[0]*a[1];
+  }
+  if (area < 0) poly.reverse();
+  const tris = [];
+  let guard = 0;
+  while (poly.length > 3) {
+    if (guard++ > 100000) throw new Error('earClip');
+    let done = false;
+    for (let k = 0; k < poly.length; k++) {
+      const i0 = poly[(k-1+poly.length)%poly.length], i1 = poly[k], i2 = poly[(k+1)%poly.length];
+      if (orient(pts[i0], pts[i1], pts[i2]) <= 1e-9) continue;
+      let ok = true;
+      for (let m = 0; m < poly.length; m++) {
+        if (m===k || m===(k-1+poly.length)%poly.length || m===(k+1)%poly.length) continue;
+        if (pointInTri(pts[poly[m]], pts[i0], pts[i1], pts[i2])) { ok = false; break; }
+      }
+      if (ok) { tris.push([i0,i1,i2]); poly.splice(k,1); done = true; break; }
+    }
+    if (!done) throw new Error('earClip: вырожденный многоугольник');
+  }
+  if (poly.length === 3) tris.push([poly[0], poly[1], poly[2]]);
+  return tris;
+}
+
+/* ---------- триангуляция крышки (многоугольник с дыркой) ----------
+   Строим «мост» outer[i+1]→hole[j] и hole[j±1]→outer[i]; проверяем, что мосты
+   не пересекают контуры и друг друга и что треугольники моста не накрывают
+   отверстие. Затем режем полученный многоугольник ушами. */
+function buildCap(outer, hole) {
+  const nO = outer.length, M = hole.length;
+  const pts = outer.concat(hole);
+  function valid(i, j, dir) {
+    const iP1 = (i+1) % nO, jn = (j+dir+M) % M;
+    const p1 = outer[iP1], p2 = hole[j], q1 = hole[jn], q2 = outer[i];
+    // мосты против колец
+    for (let k = 0; k < M; k++) {
+      const e0 = hole[k], e1 = hole[(k+1)%M];
+      const r = segSeg(p1,p2,e0,e1);
+      if (r==='cross'||r==='overlap') return false;
+      if (r && r.type==='touch' && !(samePt(r.point,p2) && (k===j||(k+1)%M===j))) return false;
+      const r2 = segSeg(q1,q2,e0,e1);
+      if (r2==='cross'||r2==='overlap') return false;
+      if (r2 && r2.type==='touch' && !(samePt(r2.point,q1) && (k===jn||(k+1)%M===jn))) return false;
+    }
+    for (let k = 0; k < nO; k++) {
+      const e0 = outer[k], e1 = outer[(k+1)%nO];
+      const r = segSeg(p1,p2,e0,e1);
+      if (r==='cross'||r==='overlap') return false;
+      if (r && r.type==='touch' && !(samePt(r.point,p1) && (k===iP1||(k+1)%nO===iP1))) return false;
+      const r2 = segSeg(q1,q2,e0,e1);
+      if (r2==='cross'||r2==='overlap') return false;
+      if (r2 && r2.type==='touch' && !(samePt(r2.point,q2) && (k===i||(k+1)%nO===i))) return false;
+    }
+    if (segSeg(p1,p2,q1,q2) !== 'none') return false;
+    // диагональ hole[j] — outer[i]
+    for (let k = 0; k < M; k++) {
+      const e0 = hole[k], e1 = hole[(k+1)%M];
+      const r = segSeg(p2,q2,e0,e1);
+      if (r==='cross'||r==='overlap') return false;
+      if (r && r.type==='touch' && !(samePt(r.point,p2) && (k===j||(k+1)%M===j))) return false;
+    }
+    // треугольники моста не должны накрывать отверстие
+    for (let k = 0; k < M; k++) {
+      if (k===j || k===jn) continue;
+      if (pointInTri(hole[k], p1, p2, q2)) return false;
+      if (pointInTri(hole[k], p2, q1, q2)) return false;
+    }
+    return true;
+  }
+  for (let i = 0; i < nO; i++)
+    for (let j = 0; j < M; j++)
+      for (const dir of [1, -1]) {
+        if (!valid(i, j, dir)) continue;
+        const iP1 = (i+1) % nO, jn = (j+dir+M) % M;
+        const poly = [];
+        for (let k = 0; k < nO; k++) poly.push((i-k+nO) % nO);
+        for (let k = 0; k < M; k++) poly.push(nO + ((j-dir*k)%M+M)%M);
+        const tris = earClip(pts, poly);
+        let t1 = [iP1, nO+j, i], t2 = [nO+j, nO+jn, i];
+        if (orient(pts[t1[0]],pts[t1[1]],pts[t1[2]]) < 0) t1 = [t1[0],t1[2],t1[1]];
+        if (orient(pts[t2[0]],pts[t2[1]],pts[t2[2]]) < 0) t2 = [t2[0],t2[2],t2[1]];
+        return tris.concat([t1, t2]);
+      }
+  return null;
+}
+
+/* ---------- полная генерация детали ---------- */
+function generatePart(seed, subdiv) {
+  subdiv = subdiv || 1;
+  let p = deriveParams(seed), rings, cap = null;
+  for (let attempt = 0; attempt < 40 && cap === null; attempt++) {
+    if (attempt > 0) p.phi0 += 0.131;
+    rings = buildRings(p, subdiv);
+    cap = buildCap(rings.outer, rings.hole);
+  }
+  if (!cap) throw new Error('не удалось триангулировать крышку');
+  const outerF = rings.outer, holeF = rings.hole;
+  const outerB = outerF.map(pt => toBack(p, pt));
+  const holeB = holeF.map(pt => toBack(p, pt));
+  const nO = outerF.length, M = p.M;
+
+  const vertices = [];
+  for (const pt of outerF) vertices.push([pt[0],pt[1],pt[2],1]);
+  for (const pt of holeF)  vertices.push([pt[0],pt[1],pt[2],1]);
+  for (const pt of outerB) vertices.push([pt[0],pt[1],pt[2],1]);
+  for (const pt of holeB)  vertices.push([pt[0],pt[1],pt[2],1]);
+  const bO = nO + M, bH = nO + M + nO;
+
+  const triangles = [];
+  // внешние стенки (нормали наружу)
+  for (let k = 0; k < nO; k++) {
+    const k1 = (k+1) % nO;
+    triangles.push([k, k1, bO+k], [k1, bO+k1, bO+k]);
+  }
+  // стенки отверстия (нормали внутрь — обратный порядок обхода)
+  for (let j = 0; j < M; j++) {
+    const j1 = (j+1) % M;
+    triangles.push([nO+j, bH+j, nO+j1], [nO+j1, bH+j, bH+j1]);
+  }
+  // крышки: передняя (нормаль −Z), задняя (нормаль +Z)
+  for (const t of cap) {
+    const a = t[0] < nO ? t[0] : nO + (t[0]-nO);
+    const b = t[1] < nO ? t[1] : nO + (t[1]-nO);
+    const c = t[2] < nO ? t[2] : nO + (t[2]-nO);
+    triangles.push([c, b, a]);
+    const ma = t[0] < nO ? bO+t[0] : bH+(t[0]-nO);
+    const mb = t[1] < nO ? bO+t[1] : bH+(t[1]-nO);
+    const mc = t[2] < nO ? bO+t[2] : bH+(t[2]-nO);
+    triangles.push([ma, mb, mc]);
+  }
+  return { params: p, vertices, triangles, nO, M };
+}
+
+/* ============ 4. Самодиагностика ============ */
+function meshStats(vertices, triangles) {
+  const V = vertices.length, F = triangles.length;
+  const edges = new Set();
+  for (const t of triangles)
+    for (let k = 0; k < 3; k++) {
+      const a = t[k], b = t[(k+1)%3];
+      edges.add(Math.min(a,b) * 1000000 + Math.max(a,b));
+    }
+  return { V, E: edges.size, F, euler: V - edges.size + F };
+}
+function centroidOf(vertices) {
+  const c = [0,0,0];
+  for (const v of vertices) { c[0]+=v[0]; c[1]+=v[1]; c[2]+=v[2]; }
+  const n = vertices.length || 1;
+  return [c[0]/n, c[1]/n, c[2]/n];
+}
+function surfaceArea(vertices, triangles) {
+  let area = 0;
+  for (const t of triangles) {
+    const a = vertices[t[0]], b = vertices[t[1]], c = vertices[t[2]];
+    const cr = cross3(sub3(b,a), sub3(c,a));
+    area += 0.5 * Math.sqrt(dot3(cr,cr));
+  }
+  return area;
+}
+
+/* ============ 5. Приложение ============ */
+const state = {
+  seed: 12345, subdiv: 1, part: null,
+  M_axis: matIdentity(),
+  rx:0, ry:0, rz:0, sx:1, sy:1, sz:1, tx:0, ty:0, tz:0,
+  lx:260, ly:320, lz:300, ambient:0.28,
+  wireframe:false, culling:true, lighting:true,
+  camera:{ az:0.65, el:0.42, dist:430 }
+};
+
+const VPS = {
+  persp:{ canvas:$('cvPersp'), kind:'persp' },
+  front:{ canvas:$('cvFront'), kind:'ortho', plane:'xy', vcam:[0,0,-1] },
+  top:  { canvas:$('cvTop'),   kind:'ortho', plane:'xz', vcam:[0,1,0] },
+  side: { canvas:$('cvSide'),  kind:'ortho', plane:'yz', vcam:[1,0,0] }
+};
+for (const k in VPS) { VPS[k].ctx = VPS[k].canvas.getContext('2d'); VPS[k].W = VPS[k].canvas.width; VPS[k].H = VPS[k].canvas.height; }
+
+function modelMatrix() {
+  return matMul(
+    matTranslation(state.tx, state.ty, state.tz),
+    matMul(matRotZ(state.rz*D2R),
+      matMul(matRotY(state.ry*D2R),
+        matMul(matRotX(state.rx*D2R),
+          matMul(matScaling(state.sx, state.sy, state.sz), state.M_axis)))));
+}
+
+/* ---------- панели ---------- */
+function fillParamsTable() {
+  const p = state.part.params;
+  const rows = [
+    ['N — число зубьев', p.N], ['M — углов отверстия', p.M],
+    ['Rout — внешний радиус', p.Rout.toFixed(1)], ['Rin — радиус впадин', p.Rin.toFixed(1)],
+    ['rhole — радиус отверстия', p.rhole.toFixed(1)],
+    ['Δx, Δy — сдвиг отверстия', p.dx.toFixed(1) + ', ' + p.dy.toFixed(1)],
+    ['H — глубина', p.H.toFixed(1)],
+    ['αtwist — закрутка, °', (p.alpha/D2R).toFixed(1)],
+    ['ktaper — конусность', p.ktaper.toFixed(3)]
+  ];
+  $('paramsTable').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+}
+function updateTopo(world) {
+  const st = meshStats(state.part.vertices, state.part.triangles);
+  const good = st.euler === 0;
+  const c = centroidOf(world);
+  const area = surfaceArea(world, state.part.triangles);
+  $('topoTable').innerHTML = `
+    <tr><td>Вершин V</td><td>${st.V}</td></tr>
+    <tr><td>Рёбер E</td><td>${st.E}</td></tr>
+    <tr><td>Граней F</td><td>${st.F}</td></tr>
+    <tr><td>V − E + F (род g=1)</td><td class="${good?'ok':''}">${st.euler} ${good?'✓':'✗'}</td></tr>
+    <tr><td>Центр масс (после M)</td><td>${c.map(x=>x.toFixed(1)).join(', ')}</td></tr>
+    <tr><td>Площадь поверхности (после M)</td><td>${area.toFixed(1)}</td></tr>`;
+}
+function updateMatrixTable(M) {
+  let html = '';
+  for (let r = 0; r < 4; r++) {
+    html += '<tr>';
+    for (let c = 0; c < 4; c++) html += `<td>${M[c*4+r].toFixed(4)}</td>`;
+    html += '</tr>';
+  }
+  $('matTable').innerHTML = html;
+}
+
+/* ---------- отрисовка одного видового экрана ---------- */
+function renderViewport(vp, world) {
+  const ctx = vp.ctx, W = vp.W, H = vp.H;
+  ctx.fillStyle = '#10141c';
+  ctx.fillRect(0, 0, W, H);
+
+  const nV = state.part.vertices.length;
+  const tris = state.part.triangles;
+  const sx = new Float32Array(nV), sy = new Float32Array(nV), sd = new Float32Array(nV);
+  const ok = new Uint8Array(nV);
+
+  let u0 = 0, v0 = 0, fit = 1;
+  if (vp.kind === 'persp') {
+    // камера: орбита вокруг центра масс
+    const el = state.camera.el, az = state.camera.az, dist = state.camera.dist;
+    const t = state._centroid;
+    const eye = [
+      t[0] + dist*Math.cos(el)*Math.sin(az),
+      t[1] + dist*Math.sin(el),
+      t[2] + dist*Math.cos(el)*Math.cos(az)
+    ];
+    vp.eye = eye;
+    const V = matLookAt(eye, t, [0,1,0]);
+    const P = matPerspective(45*D2R, W/H, 0.1, 6000);
+    const VP = matMul(P, V);
+    for (let i = 0; i < nV; i++) {
+      const w = world[i];
+      const c = matApply(VP, w[0], w[1], w[2]);
+      if (c[3] > 1e-6) {
+        ok[i] = 1;
+        sx[i] = (c[0]/c[3] + 1) * 0.5 * W;
+        sy[i] = (1 - c[1]/c[3]) * 0.5 * H;
+        sd[i] = -c[2];              // глубина: −z_view (больше = дальше)
+      } else ok[i] = 0;
+    }
+  } else {
+    // ортографическая проекция на координатную плоскость + авто-подгонка
+    let umin=Infinity,umax=-Infinity,vmin=Infinity,vmax=-Infinity,dmin=Infinity,dmax=-Infinity;
+    const pl = vp.plane;
+    for (let i = 0; i < nV; i++) {
+      const w = world[i];
+      let u, v, d;
+      if (pl==='xy'){ u=w[0]; v=w[1]; d=w[2]; }
+      else if (pl==='xz'){ u=w[0]; v=w[2]; d=-w[1]; }
+      else { u=w[1]; v=w[2]; d=-w[0]; }
+      if (u<umin)umin=u; if (u>umax)umax=u;
+      if (v<vmin)vmin=v; if (v>vmax)vmax=v;
+      if (d<dmin)dmin=d; if (d>dmax)dmax=d;
+      sx[i]=u; sy[i]=v; sd[i]=d; ok[i]=1;
+    }
+    u0=(umin+umax)/2; v0=(vmin+vmax)/2;
+    fit = 0.84 * Math.min(W/Math.max(umax-umin,1e-6), H/Math.max(vmax-vmin,1e-6));
+    for (let i = 0; i < nV; i++) {
+      sx[i] = W/2 + (sx[i]-u0)*fit;
+      sy[i] = H/2 - (sy[i]-v0)*fit;
+    }
+    vp.u0=u0; vp.v0=v0; vp.fit=fit;
+  }
+
+  const lightPos = [state.lx, state.ly, state.lz];
+  const amb = state.ambient;
+
+  /* собрать видимые грани */
+  const faces = [];
+  for (let ti = 0; ti < tris.length; ti++) {
+    const t = tris[ti];
+    const i0=t[0], i1=t[1], i2=t[2];
+    if (!ok[i0] || !ok[i1] || !ok[i2]) continue;
+    const a=world[i0], b=world[i1], c=world[i2];
+    // нормаль из трансформированных вершин (учёт зеркального масштаба)
+    const n = norm3(cross3(sub3(b,a), sub3(c,a)));
+    if (dot3(n,n) < 1e-12) continue;
+    const cc = [(a[0]+b[0]+c[0])/3, (a[1]+b[1]+c[1])/3, (a[2]+b[2]+c[2])/3];
+    if (state.culling) {
+      const dv = vp.kind==='persp' ? dot3(n, sub3(vp.eye, cc)) : dot3(n, vp.vcam);
+      if (dv <= 0) continue;                     // отсечение нелицевой грани
+    }
+    let intensity = 1;
+    if (state.lighting) {
+      const L = norm3(sub3(lightPos, cc));
+      intensity = amb + (1 - amb) * Math.max(0, dot3(n, L));   // Ламберт
+    }
+    const depth = (sd[i0] + sd[i1] + sd[i2]) / 3;
+    faces.push({ x0:sx[i0], y0:sy[i0], x1:sx[i1], y1:sy[i1], x2:sx[i2], y2:sy[i2], depth, intensity });
+  }
+
+  if (state.wireframe) {
+    // каркасный режим: рёбра всех граней
+    ctx.strokeStyle = '#9fb6d8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const seen = new Set();
+    for (const t of tris)
+      for (let k = 0; k < 3; k++) {
+        const p = t[k], q = t[(k+1)%3];
+        const key = Math.min(p,q)*1000000 + Math.max(p,q);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!ok[p] || !ok[q]) continue;
+        ctx.moveTo(sx[p], sy[p]);
+        ctx.lineTo(sx[q], sy[q]);
+      }
+    ctx.stroke();
+  } else {
+    // алгоритм художника: дальние грани рисуем первыми
+    faces.sort((f1, f2) => f2.depth - f1.depth);
+    const jit = ti => 0.92 + 0.16 * ((Math.sin(ti*127.1)*43758.5453) % 1 + 1) % 1;
+    for (let i = 0; i < faces.length; i++) {
+      const f = faces[i];
+      const j = jit(i);
+      const r = Math.min(255, Math.round(112*j*f.intensity));
+      const g = Math.min(255, Math.round(148*j*f.intensity));
+      const b = Math.min(255, Math.round(200*j*f.intensity));
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(f.x0, f.y0); ctx.lineTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();   // лёгкая обводка скрывает щели между треугольниками
+    }
+  }
+
+  /* сетка и оси в ортографических окнах */
+  if (vp.kind === 'ortho') drawOrthoGrid(vp);
+  else drawPerspAxes(vp);
+
+  /* ось P1P2 пунктиром */
+  drawAxisLine(vp);
+}
+
+function drawOrthoGrid(vp) {
+  const ctx = vp.ctx, W = vp.W, H = vp.H;
+  const pl = vp.plane;
+  const uA = pl==='yz' ? 'Y' : 'X', vA = pl==='xy' ? 'Y' : 'Z';
+  const uMin = vp.u0 - W/2/vp.fit, uMax = vp.u0 + W/2/vp.fit;
+  const vMin = vp.v0 - H/2/vp.fit, vMax = vp.v0 + H/2/vp.fit;
+  const toScr = (u,v) => [W/2 + (u-vp.u0)*vp.fit, H/2 - (v-vp.v0)*vp.fit];
+  ctx.lineWidth = 0.6;
+  for (let k = Math.ceil(uMin/25); k <= Math.floor(uMax/25); k++) {
+    ctx.strokeStyle = k===0 ? '#3d4a63' : '#232b3a';
+    const a = toScr(k*25, vMin), b = toScr(k*25, vMax);
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke();
+  }
+  for (let k = Math.ceil(vMin/25); k <= Math.floor(vMax/25); k++) {
+    ctx.strokeStyle = k===0 ? '#3d4a63' : '#232b3a';
+    const a = toScr(uMin, k*25), b = toScr(uMax, k*25);
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke();
+  }
+  ctx.lineWidth = 1.4;
+  ctx.font = '11px Consolas, monospace';
+  const axes = [
+    { color:'#ff5f56', label:uA, from:[uMin,0], to:[uMax,0] },
+    { color:'#3ddc84', label:vA, from:[0,vMin], to:[0,vMax] }
+  ];
+  for (const ax of axes) {
+    const a = toScr(ax.from[0], ax.from[1]), b = toScr(ax.to[0], ax.to[1]);
+    ctx.strokeStyle = ax.color;
+    ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke();
+    ctx.fillStyle = ax.color;
+    ctx.fillText(ax.label, b[0]+3, b[1]+12);
+  }
+}
+
+function drawPerspAxes(vp) {
+  const ctx = vp.ctx;
+  const V = matLookAt(vp.eye, state._centroid, [0,1,0]);
+  const P = matPerspective(45*D2R, vp.W/vp.H, 0.1, 6000);
+  const VP = matMul(P, V);
+  const proj = (x,y,z) => {
+    const c = matApply(VP, x, y, z);
+    if (c[3] <= 1e-6) return null;
+    return [(c[0]/c[3]+1)*0.5*vp.W, (1-c[1]/c[3])*0.5*vp.H];
+  };
+  const o = proj(0,0,0);
+  if (!o) return;
+  ctx.font = '11px Consolas, monospace';
+  for (const ax of [[160,0,0,'#ff5f56','X'],[0,160,0,'#3ddc84','Y'],[0,0,160,'#4d9fff','Z']]) {
+    const e = proj(ax[0], ax[1], ax[2]);
+    if (!e) continue;
+    ctx.strokeStyle = ax[3]; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(o[0],o[1]); ctx.lineTo(e[0],e[1]); ctx.stroke();
+    ctx.fillStyle = ax[3];
+    ctx.fillText(ax[4], e[0]+4, e[1]-4);
+  }
+}
+
+function drawAxisLine(vp) {
+  const ctx = vp.ctx;
+  const P1 = [parseFloat($('p1x').value), parseFloat($('p1y').value), parseFloat($('p1z').value)];
+  const P2 = [parseFloat($('p2x').value), parseFloat($('p2y').value), parseFloat($('p2z').value)];
+  const pr = pt => {
+    if (vp.kind === 'persp') {
+      const V = matLookAt(vp.eye, state._centroid, [0,1,0]);
+      const P = matPerspective(45*D2R, vp.W/vp.H, 0.1, 6000);
+      const c = matApply(matMul(P,V), pt[0], pt[1], pt[2]);
+      if (c[3] <= 1e-6) return null;
+      return [(c[0]/c[3]+1)*0.5*vp.W, (1-c[1]/c[3])*0.5*vp.H];
+    }
+    const pl = vp.plane;
+    let u, v;
+    if (pl==='xy'){ u=pt[0]; v=pt[1]; }
+    else if (pl==='xz'){ u=pt[0]; v=pt[2]; }
+    else { u=pt[1]; v=pt[2]; }
+    return [vp.W/2 + (u-vp.u0)*vp.fit, vp.H/2 - (v-vp.v0)*vp.fit];
+  };
+  const a = pr(P1), b = pr(P2);
+  if (!a || !b) return;
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  const len = Math.hypot(b[0]-a[0], b[1]-a[1]);
+  if (len < 1e-6) return;
+  const n = Math.max(1, Math.floor(len / 12));
+  for (let i = 0; i < n; i += 2) {
+    ctx.moveTo(a[0] + (b[0]-a[0])*i/n, a[1] + (b[1]-a[1])*i/n);
+    ctx.lineTo(a[0] + (b[0]-a[0])*Math.min(i+1,n)/n, a[1] + (b[1]-a[1])*Math.min(i+1,n)/n);
+  }
+  ctx.stroke();
+}
+
+/* ---------- полный рендер ---------- */
+function renderAll() {
+  if (!state.part) return;
+  const M = modelMatrix();
+  const world = state.part.vertices.map(v => {
+    const w = matApply(M, v[0], v[1], v[2]);
+    return [w[0], w[1], w[2]];
+  });
+  state._centroid = centroidOf(world);
+  updateMatrixTable(M);
+  updateTopo(world);
+  renderViewport(VPS.persp, world);
+  renderViewport(VPS.front, world);
+  renderViewport(VPS.top, world);
+  renderViewport(VPS.side, world);
+}
+
+function generate() {
+  state.part = generatePart(state.seed, state.subdiv);
+  fillParamsTable();
+  renderAll();
+}
+
+/* ---------- события ---------- */
+$('btnGenerate').addEventListener('click', () => {
+  state.seed = Math.trunc(parseFloat($('seedInput').value)) || 0;
+  $('seedInput').value = state.seed;
+  generate();
+});
+$('subdivInput').addEventListener('input', () => {
+  state.subdiv = parseInt($('subdivInput').value, 10);
+  $('subdivVal').textContent = state.subdiv;
+  state.part = generatePart(state.seed, state.subdiv);
+  fillParamsTable();
+  renderAll();
+});
+$('btnAxisRot').addEventListener('click', () => {
+  const P1 = [parseFloat($('p1x').value), parseFloat($('p1y').value), parseFloat($('p1z').value)];
+  const P2 = [parseFloat($('p2x').value), parseFloat($('p2y').value), parseFloat($('p2z').value)];
+  const th = parseFloat($('axisAngle').value) * D2R;
+  state.M_axis = matMul(matRotAroundLine(P1, P2, th), state.M_axis);
+  renderAll();
+});
+$('btnReset').addEventListener('click', () => {
+  state.M_axis = matIdentity();
+  state.rx=0; state.ry=0; state.rz=0; state.sx=1; state.sy=1; state.sz=1;
+  state.tx=0; state.ty=0; state.tz=0;
+  for (const k of ['rx','ry','rz','sx','sy','sz','tx','ty','tz'])
+    $(k).value = { rx:0,ry:0,rz:0,sx:100,sy:100,sz:100,tx:0,ty:0,tz:0 }[k];
+  $('rxV').textContent='0'; $('ryV').textContent='0'; $('rzV').textContent='0';
+  $('sxV').textContent='1'; $('syV').textContent='1'; $('szV').textContent='1';
+  $('txV').textContent='0'; $('tyV').textContent='0'; $('tzV').textContent='0';
+  renderAll();
+});
+function bindSlider(id, key, map, fmt) {
+  $(id).addEventListener('input', () => {
+    state[key] = map(parseFloat($(id).value));
+    $(id+'V').textContent = fmt(state[key]);
+    renderAll();
+  });
+}
+bindSlider('rx','rx', v=>v, v=>v+'°'); bindSlider('ry','ry', v=>v, v=>v+'°'); bindSlider('rz','rz', v=>v, v=>v+'°');
+bindSlider('sx','sx', v=>v/100, v=>v.toFixed(2)); bindSlider('sy','sy', v=>v/100, v=>v.toFixed(2)); bindSlider('sz','sz', v=>v/100, v=>v.toFixed(2));
+bindSlider('tx','tx', v=>v, v=>v); bindSlider('ty','ty', v=>v, v=>v); bindSlider('tz','tz', v=>v, v=>v);
+bindSlider('lx','lx', v=>v, v=>v); bindSlider('ly','ly', v=>v, v=>v); bindSlider('lz','lz', v=>v, v=>v);
+bindSlider('amb','amb', v=>v/100, v=>v.toFixed(2));
+$('chkWire').addEventListener('change', e => { state.wireframe = e.target.checked; renderAll(); });
+$('chkCull').addEventListener('change', e => { state.culling = e.target.checked; renderAll(); });
+$('chkLight').addEventListener('change', e => { state.lighting = e.target.checked; renderAll(); });
+
+/* камера: облёт мышью + колесо */
+{
+  const cv = $('cvPersp');
+  let dragging = false, lastX = 0, lastY = 0;
+  cv.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    state.camera.az -= (e.clientX - lastX) * 0.008;
+    state.camera.el = Math.max(-1.45, Math.min(1.45, state.camera.el - (e.clientY - lastY) * 0.008));
+    lastX = e.clientX; lastY = e.clientY;
+    renderAll();
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.camera.dist = Math.max(150, Math.min(1200, state.camera.dist * (e.deltaY > 0 ? 1.1 : 0.9)));
+    renderAll();
+  }, { passive:false });
+}
+
+/* отчёт: некоммутативность (живой расчёт) */
+{
+  const R = matRotZ(60*D2R), T = matTranslation(30, 0, 0);
+  const RT = matMul(R, T), TR = matMul(T, R);
+  let d = 0;
+  for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(RT[i] - TR[i]));
+  $('noncomm').innerHTML =
+    `R·T и T·R различаются (максимальная разность элементов = ${d.toFixed(4)} > 0), поэтому порядок матриц в цепочке P·V·M·v важен.`;
+}
+
+/* старт */
+generate();
+</script>
+</body>
+</html>
